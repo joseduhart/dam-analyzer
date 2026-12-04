@@ -1,0 +1,55 @@
+name: Build installers
+
+# Runs when a release is published on GitHub (Releases -> Draft a new release), or by hand
+# from the Actions tab (then the installers are only kept as downloadable artifacts).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install . pyinstaller
+      - run: python packaging/build.py
+      - name: Self-test the built app (macOS)
+        if: runner.os == 'macOS'
+        run: '"dist/DAM Analyzer.app/Contents/MacOS/DAM Analyzer" --self-test || (cat "$TMPDIR/dam_analyzer_selftest.log"; exit 1)'
+      - name: Self-test the built app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/DAM Analyzer/DAM Analyzer.exe" -ArgumentList "--self-test" -Wait -PassThru
+          Get-Content "$env:TEMP/dam_analyzer_selftest.log"
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+
+  attach-to-release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
