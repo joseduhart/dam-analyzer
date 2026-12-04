@@ -1,0 +1,11 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+*.spec
+.DS_Store
+# raw experiment data stays out of the repository
+*.txt
+!requirements*.txt

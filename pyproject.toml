@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dam-analyzer"
+version = "0.1.0"
+description = "Sleep, activity and circadian-rhythm analysis for Drosophila Activity Monitors (DAM)"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Jose Duhart"}]
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "matplotlib>=3.7",
+    "scipy>=1.10",
+    "PySide6-Essentials>=6.5",
+]
+
+[project.urls]
+Homepage = "https://github.com/joseduhart/dam-analyzer"
+Issues = "https://github.com/joseduhart/dam-analyzer/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+dam-analyzer = "dam_analyzer.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

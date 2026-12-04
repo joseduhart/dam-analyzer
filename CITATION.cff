@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, together with the original methods listed in the README."
+title: "DAM Analyzer: sleep, activity and circadian-rhythm analysis for Drosophila Activity Monitors"
+type: software
+authors:
+  - family-names: Duhart
+    given-names: Jose
+version: 0.1.0
+date-released: 2026-12-04
+license: MIT
+repository-code: "https://github.com/joseduhart/dam-analyzer"
+keywords:
+  - Drosophila
+  - sleep
+  - circadian rhythms
+  - DAM
+  - actigraphy
