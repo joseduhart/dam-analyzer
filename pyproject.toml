@@ -9,7 +9,7 @@ description = "Sleep, activity and circadian-rhythm analysis for Drosophila Acti
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Jose Duhart"}]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
     "pandas>=2.0",

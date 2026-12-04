@@ -36,7 +36,7 @@ Intel Macs and Linux: run from source (below).
 
 ## Run from source
 
-Requires Python 3.9 or newer. Create the virtual environment **outside** cloud-synced folders
+Requires Python 3.10 or newer. Create the virtual environment **outside** cloud-synced folders
 (OneDrive, Dropbox, iCloud), which can break the Qt libraries.
 
 ```bash
