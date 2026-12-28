@@ -51,6 +51,9 @@ Phase (PHASE, Persons et al. 2022, instead of SleepMat's 30-min difference metho
   phase the peak closest to lights-off, each searched within +/- ``peak_search_h`` hours.
 * Morning phase is reported in ZT hours in (-12, 12] (e.g. -0.5 = 30 min before lights-on);
   evening phase in ZT hours in [0, 24). The peak prominence (counts/min) is also reported.
+* ``*_peak_prominence_norm`` = prominence / mean activity of the animal's average day: how many
+  times its own mean activity the peak stands out (unchanged if all activity is scaled).
+  Same idea as PHASE's "Normalized Activity" (activity / total daily activity), times 1440.
 """
 
 from __future__ import annotations
@@ -367,6 +370,8 @@ def _analyse_block(exp: Experiment, window, animals: list[str], s: AnalysisSetti
                 "evening_phase_zt_h": e_phase / 60,
                 "morning_peak_prominence": m_prom,
                 "evening_peak_prominence": e_prom,
+                "morning_peak_prominence_norm": _ratio(m_prom, np.nansum(prof) / max((~np.isnan(prof)).sum(), 1)),
+                "evening_peak_prominence_norm": _ratio(e_prom, np.nansum(prof) / max((~np.isnan(prof)).sum(), 1)),
                 "n_nights": len(off_pos),
             }
         )
@@ -387,4 +392,4 @@ def export_results_csv(results: pd.DataFrame, path) -> None:
         df[c] = pd.to_datetime(df[c]).dt.strftime("%Y-%m-%d %H:%M")
     for k, v in results.attrs.get("settings", {}).items():
         df[f"setting_{k}"] = v
-    df.round(4).to_csv(path, index=False)
+    df.round(4).to_csv(path, index=False)  # missing values are written as empty cells

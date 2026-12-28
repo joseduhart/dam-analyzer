@@ -43,6 +43,7 @@ def run() -> int:
         from .experiment import Experiment
         from .lights import LightSchedule
         from .qc import run_qc_blocks
+        from .results import full_results
         from .survival import survival_summary, survival_table
 
         with tempfile.TemporaryDirectory() as d:
@@ -57,6 +58,7 @@ def run() -> int:
             e.set_blocks(e.split_window_evenly(2))
             e.qc = run_qc_blocks(e)
             r = analyse(e, AnalysisSettings(rtivity_compatible=True))
+            r = full_results(e, r, age_at_start_days=3, experiment="test")
             b = e.analysis_blocks()[0]
             summ = survival_summary(survival_table(e))
             for draw in (

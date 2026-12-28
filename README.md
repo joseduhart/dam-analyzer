@@ -14,7 +14,8 @@ Monitors (DAM2, 1-minute bins) under light-dark cycles. It combines in one place
 * **Survival**: Kaplan-Meier curves by group with log-rank tests.
 * **Plots**: group time courses, average day, average actograms, spaghetti plots, boxplots with
   individual points, bout-onset heatmaps, hypnograms.
-* **Export**: one CSV row per animal and block with every parameter, plus QC and survival tables.
+* **Export**: one CSV row per animal and block with every parameter (animals not analysed are
+  kept, with empty results), plus QC and survival tables.
 
 ## Download (no Python needed)
 
@@ -61,10 +62,12 @@ folder containing `Monitor82.txt`.
 
 ## Using the app
 
-1. **Monitors**: add up to 8 DAM monitor files.
+1. **Monitors**: add up to 8 DAM monitor files; type the experiment name and the age of the animals
+   when the recording starts.
 2. **Light schedule**: proposed from the light sensor; correct it if needed (any photoperiod).
 3. **Analysis window** and, optionally, **blocks** (e.g. one per week).
-4. **Groups**: assign channels of each monitor to groups; save / load them as JSON.
+4. **Groups**: assign channels of each monitor to groups and, optionally, describe each group
+   (genotype, sex, diet); save / load everything as JSON.
 5. **Deaths and outliers**: review the *Deaths & QC* tab per block and tick animals to exclude.
 6. **Analysis**: set the parameters and press *Run analysis*; results in the *Results* tab, export as CSV.
 7. **Plots** tab: choose a plot and a block; save figures (PNG / PDF / SVG) and the plotted data (CSV).
@@ -99,7 +102,8 @@ folder containing `Monitor82.txt`.
 * **Anticipation index** (SleepMat): activity in the last 3 h / last 6 h before the transition - 0.5,
   on the animal's average day.
 * **Anticipation phase** (PHASE): peak of the Savitzky-Golay-smoothed average day (order 3, 241 min)
-  closest to lights-on / lights-off; the average day is treated as circular. See `analysis.py`.
+  closest to lights-on / lights-off; the average day is treated as circular. Peak
+  prominence is given in counts/min and normalised by the animal's mean activity (`_norm`). See `analysis.py`.
 * **IS, IV, RA** (Rtivity / Witting 1990 / Van Someren 1999): IS and IV on ZT-aligned bins (default 60 min;
   bins with < 80 % valid minutes are missing); RA = (M10 - L5) / (M10 + L5) on the circular 1-min average day,
   with M10 / L5 values and onsets (ZT). See `rhythms.py`.
@@ -110,6 +114,13 @@ folder containing `Monitor82.txt`.
 * **Blocks** (optional): user-defined periods with their own start / end (or "split window into N
   whole-day blocks"). Each block is analysed independently: deaths, outliers and manual exclusions are
   per block. Results and QC tables have one row per animal and block.
+* **Results file**: one row per animal and block, analysed or not. `status` (alive, dead, possibly dead,
+  empty = channel without any activity, no data), `alive` (1 / 0, at the end of the block),
+  `manually_excluded`, `survival_excluded`. Dead or excluded animals have empty analysis cells (read as
+  missing by R and pandas). `age_block_start`, `age_block_end`, `age_at_death` (whole recording, same in
+  every block), `days_to_death` = `age_at_death` - `age_block_end` (animals alive at the end of the block),
+  `death_observed` (0 = censored, with `age_at_censoring`). `individual_id` = experiment + animal, unique
+  across experiments; `genotype`, `sex` and `diet` come from the group description. See `results.py`.
 * **Survival** (whole recording, independent of blocks): Kaplan-Meier per group on age
   (age at start + days of recording), empty channels excluded, any animal can be excluded by the user
   ("Exclude animals…" in the Plots tab), animals not dead censored, median
@@ -134,6 +145,7 @@ src/dam_analyzer/
   overview.py     coarse activity overview
   qc.py           death detection, activity outliers, QC export
   survival.py     Kaplan-Meier, log-rank
+  results.py      results table with every animal (status, exclusions, ages)
   plots.py        all figures (matplotlib, no Qt)
   analysis.py     sleep, activity, anticipation index and phase
   rhythms.py      IS, IV, RA, M10, L5, Lomb-Scargle, autocorrelation

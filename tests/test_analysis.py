@@ -156,3 +156,18 @@ def test_depth_and_fragmentation_in_analyse(make_dam):
     assert 0 < r.p_wake < 1 and 0 < r.p_doze < 1
     with pytest.raises(ValueError):
         AnalysisSettings(brief_awakening_max_min=6).validate()
+
+
+def test_normalised_prominence_ignores_activity_level(make_dam):
+    t = np.arange(3 * 1440) % 1440
+    shape = 2 + 8 * np.exp(-0.5 * ((t - 700) / 80) ** 2) + 5 * np.exp(-0.5 * ((t - 60) / 80) ** 2)
+    c = np.ones((len(t), 32), dtype=int)
+    c[:, 0] = np.round(shape * 10)
+    c[:, 1] = c[:, 0] * 3  # same pattern, three times the activity
+    r = analyse(_experiment(make_dam, c)).set_index("animal_id")
+    a, b = r.loc["M001C01"], r.loc["M001C02"]
+    for peak in ("morning", "evening"):
+        assert b[f"{peak}_peak_prominence"] == pytest.approx(3 * a[f"{peak}_peak_prominence"])
+        assert b[f"{peak}_peak_prominence_norm"] == pytest.approx(a[f"{peak}_peak_prominence_norm"])
+    mean = c[:, 0].mean()
+    assert a.evening_peak_prominence_norm == pytest.approx(a.evening_peak_prominence / mean)

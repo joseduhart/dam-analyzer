@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dam-analyzer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sleep, activity and circadian-rhythm analysis for Drosophila Activity Monitors (DAM)"
 readme = "README.md"
 license = {text = "MIT"}

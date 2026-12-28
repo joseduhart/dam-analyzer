@@ -10,6 +10,9 @@ import pandas as pd
 
 from .dam_io import N_CHANNELS, animal_id
 
+# Optional descriptive fields of each group, copied to every row of the results file.
+INFO_FIELDS = ("genotype", "sex", "diet")
+
 _ID_RE = re.compile(r"^M(\d+)C(\d+)$")
 
 
@@ -63,6 +66,7 @@ class GroupSet:
 
     def __init__(self) -> None:
         self._groups: dict[str, list[str]] = {}
+        self.info: dict[str, dict[str, str]] = {}  # group -> {genotype, sex, diet}
 
     # --- editing -----------------------------------------------------------
     def add(self, group: str, monitor: int, channels: list[int]) -> None:
@@ -106,6 +110,10 @@ class GroupSet:
                 return name
         return None
 
+    def info_of(self, group: str, field: str) -> str:
+        """Descriptive field of a group ("" if not given)."""
+        return self.info.get(group, {}).get(field, "")
+
     def to_frame(self) -> pd.DataFrame:
         rows = []
         for name, ids in self._groups.items():
@@ -128,14 +136,18 @@ class GroupSet:
 
     # --- persistence -------------------------------------------------------
     def save_json(self, path: str | Path) -> None:
-        Path(path).write_text(json.dumps({"version": 1, "groups": self._groups}, indent=2))
+        info = {g: self.info[g] for g in self._groups if any(self.info.get(g, {}).values())}
+        data = {"version": 1, "groups": self._groups, "info": info}
+        Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
     def load_json(cls, path: str | Path) -> "GroupSet":
-        data = json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
         gs = cls()
         for name, ids in data["groups"].items():
             for aid in ids:
                 mon, ch = split_animal_id(aid)
                 gs.add(name, mon, [ch])
+        for name, fields in data.get("info", {}).items():  # absent in files saved before v0.2.0
+            gs.info[name] = {f: str(fields.get(f, "")) for f in INFO_FIELDS}
         return gs

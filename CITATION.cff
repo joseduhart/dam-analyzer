@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: Duhart
     given-names: Jose
-version: 0.1.0
-date-released: 2026-12-04
+version: 0.2.0
+date-released: 2026-12-28
 license: MIT
 repository-code: "https://github.com/joseduhart/dam-analyzer"
 keywords:

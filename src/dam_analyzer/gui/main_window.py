@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -44,13 +45,14 @@ from PySide6.QtWidgets import (
 )
 
 from ..experiment import MAX_MONITORS, Experiment
-from ..groups import GroupSet
+from ..groups import INFO_FIELDS, GroupSet
 from ..lights import LightSchedule
 from ..overview import build_overview
 from ..analysis import AnalysisSettings, analyse, export_results_csv
 from ..experiment import DEFAULT_BLOCK
 from ..qc import DEAD, NO_DATA, POSSIBLY_DEAD, QCSettings, export_qc_csv, run_qc_blocks, summarize
 from .. import plots as P
+from ..results import FLAG_COLUMNS, full_results
 from ..survival import export_survival_csv, survival_summary, survival_table
 
 DT_FORMAT = "yyyy-MM-dd HH:mm"
@@ -132,6 +134,24 @@ class MainWindow(QMainWindow):
         self.monitor_note = QLabel(f"Up to {MAX_MONITORS} monitors. Rows with monitor status ≠ 1 are treated as missing data.")
         self.monitor_note.setWordWrap(True)
         lay.addWidget(self.monitor_note)
+        info = QHBoxLayout()
+        self.exp_name = QLineEdit()
+        self.exp_name.setPlaceholderText("e.g. 2")
+        self.exp_name.setToolTip("Written in the results file and used to label each animal (e.g. 2_M084C03), "
+                                 "so that files of several experiments can be combined.")
+        self.exp_name.editingFinished.connect(self._rebuild_results)
+        self.age_start = QDoubleSpinBox()
+        self.age_start.setRange(0, 365)
+        self.age_start.setDecimals(1)
+        self.age_start.setSuffix(" d")
+        self.age_start.setToolTip("Age of the animals when the recording starts. Used for the ages in the results "
+                                  "file and in the survival curves.")
+        self.age_start.valueChanged.connect(self._rebuild_results)
+        info.addWidget(QLabel("Experiment"))
+        info.addWidget(self.exp_name, 1)
+        info.addWidget(QLabel("Age at start of recording"))
+        info.addWidget(self.age_start)
+        lay.addLayout(info)
         return box
 
     def _build_light_box(self) -> QGroupBox:
@@ -297,7 +317,16 @@ class MainWindow(QMainWindow):
         self.group_table = QTableWidget(0, 3)
         self.group_table.setHorizontalHeaderLabels(["Group", "Monitor", "Channels"])
         self.group_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.group_table.itemChanged.connect(self._sync_info_table)
         lay.addWidget(self.group_table)
+        info_hint = QLabel("Optional description of each group, copied to every row of the results file:")
+        info_hint.setWordWrap(True)
+        self.info_table = QTableWidget(0, 1 + len(INFO_FIELDS))
+        self.info_table.setHorizontalHeaderLabels(["Group"] + [f.capitalize() for f in INFO_FIELDS])
+        self.info_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.info_table.setMaximumHeight(170)
+        self.info_table.itemChanged.connect(self._on_info_changed)
+        self._group_info: dict[str, dict[str, str]] = {}  # kept by group name
         row = QHBoxLayout()
         for text, slot in [
             ("Add row", self._add_group_row),
@@ -310,6 +339,8 @@ class MainWindow(QMainWindow):
             b.clicked.connect(slot)
             row.addWidget(b)
         lay.addLayout(row)
+        lay.addWidget(info_hint)
+        lay.addWidget(self.info_table)
         return box
 
     def _build_qc_box(self) -> QGroupBox:
@@ -436,17 +467,12 @@ class MainWindow(QMainWindow):
         self.pl_nrep.setValue(4)
         self.pl_nrep.setSpecialValueText("all animals")
         self.pl_nrep.setSuffix(" per group")
-        self.pl_age = QDoubleSpinBox()
-        self.pl_age.setRange(0, 365)
-        self.pl_age.setDecimals(1)
-        self.pl_age.setPrefix("age at start ")
-        self.pl_age.setSuffix(" d")
         self.pl_surv_excl = QPushButton("Exclude animals…")
         self.pl_surv_excl.clicked.connect(self._on_survival_exclusions)
         self._pl_widgets = {
             "block": [QLabel("Block:"), self.pl_block], "bin": [self.pl_bin], "mean": [self.pl_mean],
             "param": [QLabel("Parameter:"), self.pl_param], "day": [self.pl_day], "nrep": [self.pl_nrep],
-            "age": [self.pl_age, self.pl_surv_excl],
+            "age": [self.pl_surv_excl],
         }
         row1.addWidget(QLabel("Plot:"))
         row1.addWidget(self.pl_type)
@@ -507,7 +533,7 @@ class MainWindow(QMainWindow):
             self.pl_block.setCurrentText(cur)
         params = []
         if getattr(self, "results", None) is not None:
-            skip = {"monitor", "channel"}
+            skip = {"monitor", "channel", *FLAG_COLUMNS}
             params = [c for c in self.results.columns
                       if c not in skip and pd.api.types.is_numeric_dtype(self.results[c])]
         cur = self.pl_param.currentText()
@@ -534,7 +560,7 @@ class MainWindow(QMainWindow):
             if name == "Survival (whole recording)":
                 if not self.exp.monitors:
                     raise ValueError("Load monitor files first.")
-                tab = survival_table(self.exp, self.qc_settings(), self.pl_age.value(), self.exp.survival_excluded)
+                tab = survival_table(self.exp, self.qc_settings(), self.age_start.value(), self.exp.survival_excluded)
                 summ = survival_summary(tab)
                 self._pl_survival = (tab, summ)
                 P.plot_survival(fig, self.exp, summ)
@@ -570,7 +596,7 @@ class MainWindow(QMainWindow):
         if not self.exp.monitors:
             QMessageBox.information(self, "Survival", "Load monitor files first.")
             return
-        tab = survival_table(self.exp, self.qc_settings(), self.pl_age.value(), self.exp.survival_excluded)
+        tab = survival_table(self.exp, self.qc_settings(), self.age_start.value(), self.exp.survival_excluded)
         dlg = QDialog(self)
         dlg.setWindowTitle("Animals excluded from survival")
         dlg.resize(820, 600)
@@ -607,6 +633,7 @@ class MainWindow(QMainWindow):
                 t.item(r, 0).data(Qt.UserRole) for r in range(t.rowCount())
                 if t.item(r, 0).checkState() == Qt.Checked and t.item(r, 0).flags() & Qt.ItemIsEnabled
             }
+            self._rebuild_results()
             self.pl_type.setCurrentText("Survival (whole recording)")
             self._draw_plot()
 
@@ -676,13 +703,24 @@ class MainWindow(QMainWindow):
 
     def _on_run_analysis(self) -> None:
         try:
-            self.results = analyse(self.exp, self.analysis_settings())
+            self.analysed = analyse(self.exp, self.analysis_settings())
+            self.results = self._full_results()
         except ValueError as exc:
             QMessageBox.warning(self, "Analysis", str(exc))
             return
         self._fill_results_table()
         self._refresh_plot_choices()
         self.tabs.setCurrentIndex(2)
+
+    def _full_results(self) -> pd.DataFrame:
+        return full_results(self.exp, self.analysed, self.qc_settings(), self.age_start.value(), self.exp_name.text())
+
+    def _rebuild_results(self, *_) -> None:
+        """Experiment name, age at start or survival exclusions changed: update those
+        columns without repeating the analysis."""
+        if getattr(self, "results", None) is not None:
+            self.results = self._full_results()
+            self._fill_results_table()
 
     def _fill_results_table(self) -> None:
         r = self.results
@@ -696,27 +734,39 @@ class MainWindow(QMainWindow):
         for i, rec in enumerate(r[cols].itertuples(index=False)):
             for j, v in enumerate(rec):
                 item = QTableWidgetItem()
-                if isinstance(v, (float, np.floating)):
+                if v is pd.NA:
+                    pass  # empty cell
+                elif isinstance(v, (float, np.floating)):
                     item.setData(Qt.DisplayRole, None if np.isnan(v) else round(float(v), 3))
+                elif isinstance(v, (int, np.integer)) and not isinstance(v, bool):
+                    item.setData(Qt.DisplayRole, int(v))  # Qt does not accept numpy integers
                 else:
-                    item.setData(Qt.DisplayRole, v if isinstance(v, (int, np.integer)) and not isinstance(v, bool) else str(v))
+                    item.setData(Qt.DisplayRole, str(v))
                 t.setItem(i, j, item)
         t.resizeColumnsToContents()
         t.setSortingEnabled(True)
         blocks = self.exp.analysis_blocks()
         where = (f"window {blocks[0].start:%Y-%m-%d %H:%M} → {blocks[0].end:%Y-%m-%d %H:%M}" if not self.exp.blocks
                  else f"{len(blocks)} blocks (one row per animal and block)")
+        notes = ""
+        if self.age_start.value() == 0:
+            notes += " Age at start is 0, so ages are days of recording (set it in section 1)."
+        if r.attrs["n_inconsistent"]:
+            notes += (f" {r.attrs['n_inconsistent']} row(s) alive in the block but dead before its end according to the "
+                      "whole recording: days_to_death left empty; check the death settings.")
         self.results_info.setText(
-            f"{len(r)} rows, {where}, "
+            f"{len(r)} rows ({r.attrs['n_analysed']} analysed; the others have empty results), {where}, "
             f"{self.exp.light.label} (lights on {self.exp.light.lights_on:%H:%M}). Sleep and activity are normalised "
-            "by valid time (per day / per light or dark phase). Click a header to sort."
+            "by valid time (per day / per light or dark phase). Click a header to sort." + notes
         )
 
     def _on_export_results(self) -> None:
         if self.results is None:
             QMessageBox.information(self, "Export", "Run the analysis first.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export results", "results.csv", "CSV (*.csv)")
+        name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in self.exp_name.text().strip())
+        default = f"results_{name}.csv" if name else "results.csv"
+        path, _ = QFileDialog.getSaveFileName(self, "Export results", default, "CSV (*.csv)")
         if path:
             export_results_csv(self.results, path)
             self.statusBar().showMessage(f"Saved {Path(path).name}")
@@ -921,6 +971,39 @@ class MainWindow(QMainWindow):
     def _remove_group_row(self) -> None:
         for r in sorted({i.row() for i in self.group_table.selectedIndexes()}, reverse=True):
             self.group_table.removeRow(r)
+        self._sync_info_table()
+
+    def _sync_info_table(self, *_) -> None:
+        """One row per group name of the group table, keeping what was already typed."""
+        cells = [self.group_table.item(r, 0) for r in range(self.group_table.rowCount())]
+        names = list(dict.fromkeys(c.text().strip() for c in cells if c is not None and c.text().strip()))
+        t = self.info_table
+        old = [t.item(r, 0).text() for r in range(t.rowCount())]
+        if names == old:
+            return
+        gone, new = [n for n in old if n not in names], [n for n in names if n not in old]
+        if len(gone) == 1 and len(new) == 1 and new[0] not in self._group_info:  # renamed group
+            self._group_info[new[0]] = self._group_info.pop(gone[0], {})
+        t.blockSignals(True)
+        t.setRowCount(len(names))
+        for r, name in enumerate(names):
+            label = QTableWidgetItem(name)
+            label.setFlags(Qt.ItemIsEnabled)
+            t.setItem(r, 0, label)
+            for c, f in enumerate(INFO_FIELDS, start=1):
+                t.setItem(r, c, QTableWidgetItem(self._group_info.get(name, {}).get(f, "")))
+        t.blockSignals(False)
+
+    def _on_info_changed(self, item: QTableWidgetItem) -> None:
+        if item.column() == 0:
+            return
+        name = self.info_table.item(item.row(), 0).text()
+        self._group_info.setdefault(name, {})[INFO_FIELDS[item.column() - 1]] = item.text().strip()
+        self.exp.groups.info = self._current_info()
+        self._rebuild_results()
+
+    def _current_info(self) -> dict[str, dict[str, str]]:
+        return {g: dict(v) for g, v in self._group_info.items()}
 
     def _groups_from_table(self) -> GroupSet:
         gs = GroupSet()
@@ -940,7 +1023,9 @@ class MainWindow(QMainWindow):
 
     def _on_apply_groups(self, quiet: bool = False) -> None:
         try:
-            self.exp.groups = self._groups_from_table()
+            groups = self._groups_from_table()
+            groups.info = self._current_info()
+            self.exp.groups = groups
         except ValueError as exc:
             if not quiet:
                 QMessageBox.warning(self, "Invalid groups", str(exc))
@@ -962,6 +1047,8 @@ class MainWindow(QMainWindow):
 
     def set_groups(self, gs: GroupSet) -> None:
         self.group_table.setRowCount(0)
+        self.info_table.setRowCount(0)
+        self._group_info = {g: dict(v) for g, v in gs.info.items()}
         for name, mon, spec in gs.spec_rows():
             self._add_group_row(name, mon, spec)
         self._on_apply_groups()
